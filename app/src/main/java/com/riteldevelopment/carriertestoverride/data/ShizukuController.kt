@@ -207,8 +207,8 @@ class ShizukuController private constructor() {
     fun connectedService(): ICarrierOverrideService? = binding.connectedService()
 
     companion object {
-        // Independent of the APK version: an older privileged process cannot serve a revised AIDL.
-        private const val USER_SERVICE_VERSION = 15
+        // Independent of the APK version: an older privileged process cannot serve a revised AIDL or bridge fix.
+        private const val USER_SERVICE_VERSION = 16
         val shared: ShizukuController by lazy { ShizukuController() }
     }
 }

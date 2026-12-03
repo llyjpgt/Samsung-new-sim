@@ -62,4 +62,13 @@ public final class TelephonyBridgeTest {
                     throw new SecurityException("denied");
                 }, millis -> {}));
     }
+
+    @Test
+    public void parsesMultiSlotOperatorSystemProperties() {
+        assertEquals("46001", TelephonyBridge.parseSlotProperty("46001,23430", 0));
+        assertEquals("23430", TelephonyBridge.parseSlotProperty("46001,23430", 1));
+        assertEquals("", TelephonyBridge.parseSlotProperty(",23430", 0));
+        assertNull(TelephonyBridge.parseSlotProperty("46001", 2));
+        assertNull(TelephonyBridge.parseSlotProperty(null, 0));
+    }
 }

@@ -27,6 +27,7 @@ public final class CarrierOverrideUserService extends ICarrierOverrideService.St
 
     public CarrierOverrideUserService(Context context) {
         Log.i(TAG, "created with Context for " + context.getPackageName());
+        TelephonyBridge.setContext(context);
     }
 
     @Override

@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Static fallback for Android 10 and 11, aligned with DESIGN-apple Ink & Parchment. -->
-    <color name="launcher_icon_background">#1D1D1F</color>
-    <color name="launcher_icon_foreground">#F5F5F7</color>
+    <!-- DESIGN-apple Action Blue (#0066CC) & Pure White (#FFFFFF) launcher icon palette. -->
+    <color name="launcher_icon_background">#0066CC</color>
+    <color name="launcher_icon_foreground">#FFFFFF</color>
 </resources>

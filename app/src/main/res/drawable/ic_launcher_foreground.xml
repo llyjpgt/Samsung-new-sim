@@ -1,33 +1,43 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  The mark: a card with one corner cut away, divided along a line parallel to that cut.
-
-  The two halves are the whole idea. One is filled and one is only outlined, which is the same pairing
-  the screen uses for REAL and DISGUISE — one identity present, one merely asserted — and the cut corner
-  is the only nod to a SIM. Nothing is drawn twice: the void between the halves is real transparency, so
-  the shape survives being tinted for a themed icon or masked down to alpha in the status bar.
-
-  The cut is itself bevelled at both ends, 2.4 against the card's 4.8, so the corner reads as machined
-  rather than snapped off. Sharp there was the one detail that made the whole mark look unfinished.
-
-  The dividing line runs to the opposite corner. Its 45 degrees pass exactly through the centre of that
-  corner's radius, which is what makes it read as aimed at the corner rather than merely ending near it,
-  and it leaves the void a true half-square: 31 down the left edge, 31 along the bottom.
-
-  31 by 42 of the 108 viewport, centred. That is well inside the 66 circle a launcher mask is guaranteed
-  to show — the far corners sit 26.1 from the middle — and deliberately so: filling the safe zone is the
-  most a mark may occupy, not the size it should be. An icon wants visible ground around it.
+  Apple SF-Symbols-inspired adaptive icon foreground:
+  A crisp pure-white rounded SIM card centered within the 66dp safe zone, inlaid with a minimalist
+  Action Blue globe representing instant global region switching.
 -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <path
-        android:strokeColor="@color/launcher_icon_foreground"
-        android:strokeWidth="3.7"
-        android:pathData="M43.3,33 H58.01 A2.4,2.4 0 0 1 59.7,33.7 L68.8,42.8 A2.4,2.4 0 0 1 69.5,44.49 V70.2 A4.8,4.8 0 0 1 64.7,75 H43.3 A4.8,4.8 0 0 1 38.5,70.2 V37.8 A4.8,4.8 0 0 1 43.3,33 Z" />
+    <!-- Pure white rounded SIM card body with smoothly bevelled top-right corner -->
     <path
         android:fillColor="@color/launcher_icon_foreground"
-        android:pathData="M38.5,44 V37.8 A4.8,4.8 0 0 1 43.3,33 H58.01 A2.4,2.4 0 0 1 59.7,33.7 L68.8,42.8 A2.4,2.4 0 0 1 69.5,44.49 V70.2 A4.8,4.8 0 0 1 68.09,73.59 L38.5,44 Z" />
+        android:pathData="M40.5,29 H58.2 A3.2,3.2 0 0 1 60.46,29.94 L72.06,41.54 A3.2,3.2 0 0 1 73,43.8 V73.5 A5.5,5.5 0 0 1 67.5,79 H40.5 A5.5,5.5 0 0 1 35,73.5 V34.5 A5.5,5.5 0 0 1 40.5,29 Z" />
+
+    <!-- Minimalist globe emblem inlaid in Action Blue, optically centered at (54, 58) -->
+    <!-- Outer globe ring (r = 11.5) -->
+    <path
+        android:strokeColor="@color/launcher_icon_background"
+        android:strokeWidth="2.3"
+        android:pathData="M54,46.5 A11.5,11.5 0 1 1 53.99,46.5 Z" />
+    <!-- Vertical meridian ellipse (rx = 5.4, ry = 11.5) -->
+    <path
+        android:strokeColor="@color/launcher_icon_background"
+        android:strokeWidth="2.1"
+        android:pathData="M54,46.5 A5.4,11.5 0 1 1 53.99,46.5 Z" />
+    <!-- Equator line -->
+    <path
+        android:strokeColor="@color/launcher_icon_background"
+        android:strokeWidth="2.1"
+        android:pathData="M42.8,58 H65.2" />
+    <!-- Upper latitude curve -->
+    <path
+        android:strokeColor="@color/launcher_icon_background"
+        android:strokeWidth="1.9"
+        android:pathData="M44.6,52.2 Q54,54.6 63.4,52.2" />
+    <!-- Lower latitude curve -->
+    <path
+        android:strokeColor="@color/launcher_icon_background"
+        android:strokeWidth="1.9"
+        android:pathData="M44.6,63.8 Q54,61.4 63.4,63.8" />
 </vector>

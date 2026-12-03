@@ -1,7 +1,9 @@
 package com.riteldevelopment.carriertestoverride;
 
+import android.content.Context;
 import android.os.IBinder;
 import android.os.Process;
+import android.telephony.TelephonyManager;
 
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
@@ -16,8 +18,18 @@ final class TelephonyBridge {
     private static final String INTERFACE_NAME = "com.android.internal.telephony.ITelephony";
     private static final String SUB_INTERFACE_NAME = "com.android.internal.telephony.ISub";
     private static final String METHOD_NAME = "setCarrierTestOverride";
+    private static volatile Context appContext;
 
     private TelephonyBridge() {
+    }
+
+    static void setContext(Context context) {
+        if (context == null) {
+            appContext = null;
+            return;
+        }
+        Context application = context.getApplicationContext();
+        appContext = application != null ? application : context;
     }
 
     static String inspectRuntime() throws Exception {
@@ -305,18 +317,87 @@ final class TelephonyBridge {
     }
 
     private static String readSimOperator(int subId) throws Exception {
-        return readOperatorProperty(subId, "getSimOperator");
+        return readOperatorField(subId, true);
     }
 
     private static String readOperatorName(int subId) throws Exception {
-        return readOperatorProperty(subId, "getSimOperatorName");
+        return readOperatorField(subId, false);
     }
 
-    private static String readOperatorProperty(int subId, String property) throws Exception {
-        Class<?> manager = Class.forName("android.telephony.TelephonyManager");
-        Object instance = invokeForResult(manager.getMethod("getDefault"), null, new Object[0]);
-        return (String) invokeForResult(manager.getMethod(property, int.class),
-                instance, new Object[]{subId});
+    /**
+     * Reads a subscription's SIM operator numeric or SPN name.
+     *
+     * <p>Prefers the public {@link TelephonyManager#createForSubscriptionId(int)} API when a
+     * {@link Context} was provided to the UserService. Falls back to TelephonyManager's hidden
+     * per-subId methods ({@code getSimOperatorNumeric(int)} — note {@code getSimOperator(int)} does
+     * not exist in AOSP — and {@code getSimOperatorName(int)}), and finally to the slot-indexed
+     * {@code gsm.sim.operator.*} system properties.</p>
+     */
+    private static String readOperatorField(int subId, boolean numeric) throws Exception {
+        Context context = appContext;
+        if (context != null) {
+            TelephonyManager manager = context.getSystemService(TelephonyManager.class);
+            if (manager != null) {
+                TelephonyManager forSub = manager.createForSubscriptionId(subId);
+                if (forSub != null) {
+                    return numeric ? forSub.getSimOperator() : forSub.getSimOperatorName();
+                }
+            }
+        }
+        Exception reflectionFailure = null;
+        try {
+            Class<?> managerClass = Class.forName("android.telephony.TelephonyManager");
+            Object instance = invokeForResult(managerClass.getMethod("getDefault"), null, new Object[0]);
+            if (instance != null) {
+                String[] candidates = numeric
+                        ? new String[]{"getSimOperatorNumeric", "getSimOperator"}
+                        : new String[]{"getSimOperatorName"};
+                for (String methodName : candidates) {
+                    try {
+                        Method getter = managerClass.getMethod(methodName, int.class);
+                        return (String) invokeForResult(getter, instance, new Object[]{subId});
+                    } catch (NoSuchMethodException ignored) {
+                        // Try next candidate signature.
+                    }
+                }
+            }
+        } catch (Exception failure) {
+            reflectionFailure = failure;
+        }
+        String fromProperty = readSlotSystemProperty(subId,
+                numeric ? "gsm.sim.operator.numeric" : "gsm.sim.operator.alpha");
+        if (fromProperty != null) {
+            return fromProperty;
+        }
+        if (reflectionFailure != null) {
+            throw reflectionFailure;
+        }
+        throw new IllegalStateException("Unable to read SIM operator "
+                + (numeric ? "numeric" : "name") + " for subId=" + subId);
+    }
+
+    private static String readSlotSystemProperty(int subId, String propertyName) {
+        try {
+            Object info = activeSubscriptionInfo(subId);
+            if (info == null) return null;
+            Object slotObj = invokeForResult(
+                    info.getClass().getMethod("getSimSlotIndex"), info, new Object[0]);
+            if (!(slotObj instanceof Integer)) return null;
+            int slotIndex = (Integer) slotObj;
+            if (slotIndex < 0) return null;
+            Class<?> sysProps = Class.forName("android.os.SystemProperties");
+            Method get = sysProps.getMethod("get", String.class, String.class);
+            String raw = (String) invokeForResult(get, null, new Object[]{propertyName, ""});
+            return parseSlotProperty(raw, slotIndex);
+        } catch (Exception ignored) {
+            return null;
+        }
+    }
+
+    static String parseSlotProperty(String raw, int slotIndex) {
+        if (raw == null || slotIndex < 0) return null;
+        String[] parts = raw.split(",", -1);
+        return slotIndex < parts.length ? parts[slotIndex] : null;
     }
 
     interface OperatorReader { String read() throws Exception; }
@@ -332,12 +413,23 @@ final class TelephonyBridge {
     static void verifyOperator(String expected, String expectedName, OperatorReader numeric,
             OperatorReader operatorName, Pause pause) throws Exception {
         String validExpected = requireMccMnc(expected);
+        String lastNumeric = null;
+        String lastName = null;
         for (int sample = 0; sample <= READBACK_RETRIES; sample++) {
-            if (validExpected.equals(numeric.read()) &&
-                    (expectedName == null || expectedName.equals(operatorName.read()))) return;
+            lastNumeric = numeric.read();
+            if (validExpected.equals(lastNumeric)) {
+                if (expectedName == null) return;
+                lastName = operatorName.read();
+                if (expectedName.equals(lastName)) return;
+            }
             if (sample < READBACK_RETRIES) pause.sleep(READBACK_INTERVAL_MILLIS);
         }
-        throw new IllegalStateException("SIM operator readback did not confirm the requested identity; retry Restore");
+        throw new IllegalStateException("SIM operator readback did not confirm the requested identity"
+                + " (expected numeric=" + validExpected
+                + (expectedName != null ? ", name=" + expectedName : "")
+                + "; observed numeric=" + lastNumeric
+                + (expectedName != null ? ", name=" + lastName : "")
+                + "); retry Restore");
     }
 
     private static Object getTelephonyProxy() throws Exception {
