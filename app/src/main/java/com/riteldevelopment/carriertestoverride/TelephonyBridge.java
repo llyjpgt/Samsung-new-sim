@@ -270,13 +270,18 @@ final class TelephonyBridge {
 
     static void verifyDisplayName(String name, int source, Object changed, DisplayNameReader reader,
             Pause pause) throws Exception {
+        String[] lastObserved = null;
         for (int sample = 0; sample <= READBACK_RETRIES; sample++) {
-            String[] observed = reader.read();
-            if (observed != null && observed.length == 2 && name.equals(observed[0])
-                    && Integer.toString(source).equals(observed[1])) return;
+            lastObserved = reader.read();
+            if (lastObserved != null && lastObserved.length == 2 && name.equals(lastObserved[0])
+                    && Integer.toString(source).equals(lastObserved[1])) return;
             if (sample < READBACK_RETRIES) pause.sleep(READBACK_INTERVAL_MILLIS);
         }
-        throw new IllegalStateException("Display name/source could not be verified after setter returned " + changed);
+        String observedDesc = lastObserved == null || lastObserved.length < 2
+                ? "null"
+                : lastObserved[0] + " (source=" + lastObserved[1] + ")";
+        throw new IllegalStateException("Display name/source could not be verified after setter returned "
+                + changed + " (expected=" + name + " (source=" + source + "), observed=" + observedDesc + ")");
     }
 
     /** Registration alone does not prove voice capability or working calls. */

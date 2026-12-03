@@ -308,21 +308,34 @@ public final class CarrierConfigInstrumentation extends Instrumentation {
             invokeOverride(manager, subId, values, persistent);
             long deadline = SystemClock.elapsedRealtime() + SETTLE_CEILING_MILLIS;
             requireReloadConfirmed(changed.await(SETTLE_CEILING_MILLIS, TimeUnit.MILLISECONDS), "App country");
+            long readbackDeadline = Math.max(deadline, SystemClock.elapsedRealtime() + 1500L);
+            String lastObserved = "unreadable";
             do {
                 PersistableBundle config = readConfig(manager, subId);
                 Boolean checkSwitch = values != null && values.containsKey(KEY_OVERRIDE_NAME)
                         ? values.getBoolean(KEY_OVERRIDE_NAME) : null;
-                if (matchesReadback(receipt, config.getString(KEY_RECEIPT), expectedIso,
-                        config.getString(KEY_COUNTRY_ISO), subscription.getSimCountryIso(), checkSwitch,
-                        config.getBoolean(KEY_OVERRIDE_NAME), values == null ? null : values.getString(KEY_CARRIER_NAME),
-                        config.getString(KEY_CARRIER_NAME))) {
+                String actualReceipt = config.getString(KEY_RECEIPT);
+                String effectiveIso = config.getString(KEY_COUNTRY_ISO);
+                String reportedIso = subscription.getSimCountryIso();
+                boolean actualNameOverride = config.getBoolean(KEY_OVERRIDE_NAME);
+                String expectedName = values == null ? null : values.getString(KEY_CARRIER_NAME);
+                String actualName = config.getString(KEY_CARRIER_NAME);
+                if (matchesReadback(receipt, actualReceipt, expectedIso,
+                        effectiveIso, reportedIso, checkSwitch,
+                        actualNameOverride, expectedName, actualName)) {
                     InstrumentationHostService.checkWrite(token, subId);
                     return;
                 }
-                if (SystemClock.elapsedRealtime() >= deadline) break;
+                lastObserved = "receiptMatch=" + java.util.Objects.equals(receipt, actualReceipt)
+                        + ", expectedIso=" + expectedIso
+                        + ", effectiveIso=" + effectiveIso
+                        + ", reportedIso=" + reportedIso
+                        + ", nameOverride=" + actualNameOverride;
+                if (SystemClock.elapsedRealtime() >= readbackDeadline) break;
                 Thread.sleep(100L);
             } while (true);
-            throw new IllegalStateException("Country write could not be verified for the selected SIM");
+            throw new IllegalStateException("Country write could not be verified for the selected SIM ("
+                    + lastObserved + ")");
         } finally {
             context.unregisterReceiver(receiver);
         }
