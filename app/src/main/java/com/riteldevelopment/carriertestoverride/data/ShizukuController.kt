@@ -208,7 +208,7 @@ class ShizukuController private constructor() {
 
     companion object {
         // Independent of the APK version: an older privileged process cannot serve a revised AIDL or bridge fix.
-        private const val USER_SERVICE_VERSION = 16
+        private const val USER_SERVICE_VERSION = 17
         val shared: ShizukuController by lazy { ShizukuController() }
     }
 }

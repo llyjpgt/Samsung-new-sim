@@ -327,35 +327,53 @@ final class TelephonyBridge {
     /**
      * Reads a subscription's SIM operator numeric or SPN name.
      *
-     * <p>Prefers the public {@link TelephonyManager#createForSubscriptionId(int)} API when a
-     * {@link Context} was provided to the UserService. Falls back to TelephonyManager's hidden
-     * per-subId methods ({@code getSimOperatorNumeric(int)} — note {@code getSimOperator(int)} does
-     * not exist in AOSP — and {@code getSimOperatorName(int)}), and finally to the slot-indexed
-     * {@code gsm.sim.operator.*} system properties.</p>
+     * <p>Inside a Shizuku UserService (uid 2000), the process Context carries package
+     * {@code "android"}, which causes {@link TelephonyManager#createForSubscriptionId(int)} to fail
+     * internal {@code SubscriptionManager.getPhoneId(subId)} attribution and return {@code ""}.
+     * Resolving the slot index via {@code ISub.getActiveSubscriptionInfo(subId, "com.android.shell")}
+     * first and reading the world-readable {@code gsm.sim.operator.*} property (or
+     * {@code *ForPhone(slotIndex)}) avoids that mismatch on dual-SIM devices and Android 17.</p>
      */
     private static String readOperatorField(int subId, boolean numeric) throws Exception {
-        Context context = appContext;
-        if (context != null) {
-            TelephonyManager manager = context.getSystemService(TelephonyManager.class);
-            if (manager != null) {
-                TelephonyManager forSub = manager.createForSubscriptionId(subId);
-                if (forSub != null) {
-                    return numeric ? forSub.getSimOperator() : forSub.getSimOperatorName();
-                }
+        int slotIndex = readSlotIndex(subId);
+        if (slotIndex >= 0) {
+            String fromProperty = readSystemPropertyAtSlot(
+                    numeric ? "gsm.sim.operator.numeric" : "gsm.sim.operator.alpha",
+                    slotIndex);
+            if (fromProperty != null && !fromProperty.isEmpty()) {
+                return fromProperty;
             }
         }
+
         Exception reflectionFailure = null;
         try {
             Class<?> managerClass = Class.forName("android.telephony.TelephonyManager");
             Object instance = invokeForResult(managerClass.getMethod("getDefault"), null, new Object[0]);
             if (instance != null) {
+                if (slotIndex >= 0) {
+                    String forPhoneMethod = numeric
+                            ? "getSimOperatorNumericForPhone"
+                            : "getSimOperatorNameForPhone";
+                    try {
+                        Method getter = managerClass.getMethod(forPhoneMethod, int.class);
+                        String value = (String) invokeForResult(getter, instance, new Object[]{slotIndex});
+                        if (value != null && !value.isEmpty()) {
+                            return value;
+                        }
+                    } catch (NoSuchMethodException ignored) {
+                        // Fall through to subId-based getters.
+                    }
+                }
                 String[] candidates = numeric
                         ? new String[]{"getSimOperatorNumeric", "getSimOperator"}
                         : new String[]{"getSimOperatorName"};
                 for (String methodName : candidates) {
                     try {
                         Method getter = managerClass.getMethod(methodName, int.class);
-                        return (String) invokeForResult(getter, instance, new Object[]{subId});
+                        String value = (String) invokeForResult(getter, instance, new Object[]{subId});
+                        if (value != null && !value.isEmpty()) {
+                            return value;
+                        }
                     } catch (NoSuchMethodException ignored) {
                         // Try next candidate signature.
                     }
@@ -364,33 +382,75 @@ final class TelephonyBridge {
         } catch (Exception failure) {
             reflectionFailure = failure;
         }
-        String fromProperty = readSlotSystemProperty(subId,
-                numeric ? "gsm.sim.operator.numeric" : "gsm.sim.operator.alpha");
-        if (fromProperty != null) {
-            return fromProperty;
+
+        Context context = appContext;
+        if (context != null) {
+            TelephonyManager manager = context.getSystemService(TelephonyManager.class);
+            if (manager != null) {
+                TelephonyManager forSub = manager.createForSubscriptionId(subId);
+                if (forSub != null) {
+                    String value = numeric ? forSub.getSimOperator() : forSub.getSimOperatorName();
+                    if (value != null && !value.isEmpty()) {
+                        return value;
+                    }
+                }
+            }
+        }
+
+        if (slotIndex >= 0) {
+            String fromProperty = readSystemPropertyAtSlot(
+                    numeric ? "gsm.sim.operator.numeric" : "gsm.sim.operator.alpha",
+                    slotIndex);
+            if (fromProperty != null) {
+                return fromProperty;
+            }
         }
         if (reflectionFailure != null) {
             throw reflectionFailure;
         }
-        throw new IllegalStateException("Unable to read SIM operator "
-                + (numeric ? "numeric" : "name") + " for subId=" + subId);
+        return "";
     }
 
-    private static String readSlotSystemProperty(int subId, String propertyName) {
+    private static int readSlotIndex(int subId) {
         try {
             Object info = activeSubscriptionInfo(subId);
-            if (info == null) return null;
+            if (info == null) return -1;
             Object slotObj = invokeForResult(
                     info.getClass().getMethod("getSimSlotIndex"), info, new Object[0]);
-            if (!(slotObj instanceof Integer)) return null;
-            int slotIndex = (Integer) slotObj;
-            if (slotIndex < 0) return null;
+            return slotObj instanceof Integer ? (Integer) slotObj : -1;
+        } catch (Exception ignored) {
+            return -1;
+        }
+    }
+
+    private static String readSystemPropertyAtSlot(String propertyName, int slotIndex) {
+        String raw = null;
+        try {
             Class<?> sysProps = Class.forName("android.os.SystemProperties");
             Method get = sysProps.getMethod("get", String.class, String.class);
-            String raw = (String) invokeForResult(get, null, new Object[]{propertyName, ""});
-            return parseSlotProperty(raw, slotIndex);
+            raw = (String) invokeForResult(get, null, new Object[]{propertyName, ""});
+        } catch (Exception ignored) {
+            raw = readPropertyViaGetprop(propertyName);
+        }
+        return parseSlotProperty(raw, slotIndex);
+    }
+
+    private static String readPropertyViaGetprop(String propertyName) {
+        java.lang.Process process = null;
+        try {
+            process = new ProcessBuilder("/system/bin/getprop", propertyName)
+                    .redirectErrorStream(true)
+                    .start();
+            try (java.io.BufferedReader reader = new java.io.BufferedReader(
+                    new java.io.InputStreamReader(process.getInputStream(), StandardCharsets.UTF_8))) {
+                String line = reader.readLine();
+                process.waitFor(2, java.util.concurrent.TimeUnit.SECONDS);
+                return line;
+            }
         } catch (Exception ignored) {
             return null;
+        } finally {
+            if (process != null) process.destroyForcibly();
         }
     }
 
